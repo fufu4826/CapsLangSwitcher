@@ -1,0 +1,15 @@
+#include <windows.h>
+
+1 ICON "assets/CapsLangSwitcher.ico"
+1 RT_MANIFEST "app.manifest"
+201 RCDATA "assets/themes/Neon.png"
+202 RCDATA "assets/themes/Sakura.png"
+203 RCDATA "assets/themes/Aurora.png"
+204 RCDATA "assets/themes/Carbon.png"
+205 RCDATA "assets/themes/Sunset.png"
+206 RCDATA "assets/themes/MochiCat.png"
+207 RCDATA "assets/themes/BearCafe.png"
+208 RCDATA "assets/themes/BunnyGarden.png"
+301 RCDATA "assets/fonts/Prompt-Regular.ttf"
+302 RCDATA "assets/fonts/Prompt-SemiBold.ttf"
+303 RCDATA "assets/fonts/OFL.txt"

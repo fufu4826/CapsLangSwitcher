@@ -6,7 +6,7 @@
 
 ## วิธีใช้
 
-1. ดาวน์โหลดไฟล์จาก repo นี้
+1. ดาวน์โหลด `CapsLangSwitcher.exe` จาก [GitHub Releases](https://github.com/fufu4826/CapsLangSwitcher/releases/latest)
 2. ดับเบิลคลิก `CapsLangSwitcher.exe` แล้วกด Yes เมื่อ Windows ขอสิทธิ์ Administrator
 3. กดแล้วปล่อย `Caps Lock` เพื่อสลับภาษา
 
@@ -15,6 +15,8 @@
 เมื่อสลับภาษา โปรแกรมจะแสดงภาษาใหม่บนหน้าจอชั่วครู่โดยไม่แย่ง focus และไม่ขวางการพิมพ์ ไอคอนใน system tray จะแสดง `EN`, `TH` หรือรหัสภาษาปัจจุบัน ในเกมเต็มจอโปรแกรมจะปิด OSD และใช้ Game-safe mode อัตโนมัติเพื่อไม่รบกวนเมาส์หรือคีย์บอร์ดของเกม
 
 คลิกขวาที่ไอคอนเพื่อเปิดหรือปิดป้ายภาษาบนหน้าจอ และเลือกตำแหน่งค่าเริ่มต้น, มุมซ้ายบน, มุมขวาบน, มุมซ้ายล่าง, กึ่งกลางล่าง หรือมุมขวาล่างได้ เมนูใช้ภาษาไทยเป็นค่าเริ่มต้นและสลับเป็นภาษาอังกฤษได้ โปรแกรมจะจำค่าที่เลือกไว้
+
+ชี้เมาส์ที่ชื่อในเมนู **ธีมโอเวอร์เลย์** เพื่อดูตัวอย่าง แล้วคลิกเพื่อใช้ธีมนั้น เมนูปรับสีตามโหมดแอปของ Windows และใช้ฟอนต์ Prompt เหมือนป้ายภาษา
 
 ต้องรันแบบ Administrator เพื่อให้สลับภาษาได้ในเกม และในโปรแกรมที่เปิดแบบแอดมิน เช่น PowerShell
 
@@ -26,19 +28,25 @@
 
 ## ต้องมี
 
-- Windows 10 หรือ Windows 11
+- Windows 10 หรือ Windows 11 แบบ x64
 - มีภาษาคีย์บอร์ดอย่างน้อย 2 ภาษา เช่น English และ Thai
 
 ## Files
 
 - `CapsLangSwitcher.exe` - ไฟล์โปรแกรม ดับเบิลคลิกเพื่อใช้งาน
-- `CapsLangSwitcher.cs` - source code
+- `CapsLangSwitcher.cpp` - โปรแกรม C++ ที่ใช้ Win32
+- `CapsLangSwitcher.rc` - ไอคอนและธีมที่ฝังใน exe
+- `build-native.cmd` - สคริปต์คอมไพล์ C++ บน Windows
+- `CapsLangSwitcher.cs` - ซอร์สของรุ่น C# เดิม
 - `app.manifest` - Windows manifest
 - `assets/CapsLangSwitcher.png` - ไอคอนโปรแกรม
 - `README.md` - วิธีใช้
 - `LICENSE` - MIT License
+- `assets/fonts/OFL.txt` - สัญญาอนุญาตฟอนต์ Prompt
 
 ## English
+
+Build the native Windows x64 executable with `build-native.cmd` using Visual Studio Build Tools with C++ and the Windows SDK. The output is `bin\CapsLangSwitcher.exe`.
 
 CapsLangSwitcher is a lightweight Windows tray app that uses `Caps Lock` as a keyboard language switch key.
 
