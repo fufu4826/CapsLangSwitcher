@@ -23,6 +23,7 @@ constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run
 constexpr UINT TrayMessage = WM_APP + 1, SwitchMessage = WM_APP + 2;
 constexpr UINT ChordMessage = WM_APP + 3, RenewMessage = WM_APP + 4;
 constexpr UINT HookStatus = WM_APP + 5;
+constexpr UINT FirstRunGuide = WM_APP + 6;
 constexpr UINT_PTR RetryTimer = 1, HideTimer = 2, HookTimer = 3;
 constexpr ULONG_PTR InputTag = 0x434C5357;
 constexpr int Enabled = 100, Startup = 101, ShowOverlay = 102, MenuLanguage = 103;
@@ -76,6 +77,27 @@ void LoadSettings() {
     thaiMenu = ReadString(Settings, L"MenuLanguage") != L"en";
     theme = Index(themes, ReadString(Settings, L"OverlayTheme"));
     position = Index(positions, ReadString(Settings, L"OsdPosition"));
+}
+
+void ShowFirstRunGuide(HWND owner) {
+    DWORD seen = 0, size = sizeof seen;
+    if (RegGetValueW(HKEY_CURRENT_USER, Settings, L"FirstRunGuideSeen", RRF_RT_REG_DWORD,
+            nullptr, &seen, &size) == ERROR_SUCCESS && seen) return;
+
+    const wchar_t* instructions = Local(
+        L"กดแล้วปล่อย Caps Lock เพื่อสลับภาษาคีย์บอร์ด\n\n"
+        L"กด Caps Lock ค้าง แล้วแตะ Spacebar เพื่อเปิดหรือปิด Caps Lock จริง\n"
+        L"ป้าย Caps Lock จะค้างระหว่างที่เปิดอยู่\n\n"
+        L"คลิกขวาที่ไอคอน EN / TH ตรงมุมขวาล่างของ Windows เพื่อเลือกธีมหรือตั้งค่า",
+        L"Press and release Caps Lock to switch keyboard languages.\n\n"
+        L"Hold Caps Lock and tap Spacebar to turn Caps Lock on or off.\n"
+        L"The Caps Lock indicator stays visible while it is on.\n\n"
+        L"Right-click the EN / TH icon in the Windows notification area for themes and settings.");
+    if (MessageBoxW(owner, instructions, Local(L"เริ่มใช้ CapsLangSwitcher", L"Getting started with CapsLangSwitcher"),
+            MB_OK | MB_SETFOREGROUND) == IDOK) {
+        seen = 1;
+        RegSetKeyValueW(HKEY_CURRENT_USER, Settings, L"FirstRunGuideSeen", REG_DWORD, &seen, sizeof seen);
+    }
 }
 
 bool IsElevated() {
@@ -278,12 +300,17 @@ HMENU activeTrayMenu, activeThemeMenu;
 int previewTheme = -1;
 std::unique_ptr<Gdiplus::Bitmap> previewArtwork;
 std::wstring overlayText;
+const wchar_t* overlayCaption = nullptr;
+bool capsLockOn = false, transientOverlay = false;
+
+void RestoreCapsOverlay();
 
 void EndThemePreview() {
     if (previewTheme < 0) return;
     ShowWindow(overlay, SW_HIDE);
     previewTheme = -1;
     previewArtwork.reset();
+    RestoreCapsOverlay();
 }
 
 void PreviewTheme(int index) {
@@ -316,12 +343,14 @@ void PreviewTheme(int index) {
     previewArtwork = index == theme ? nullptr : LoadArtwork(index);
     previewTheme = index;
     overlayText = L"EN / ไทย";
+    overlayCaption = nullptr;
     KillTimer(mainWindow, HideTimer);
+    transientOverlay = false;
     SetWindowPos(overlay, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(overlay, nullptr, FALSE);
 }
 
-void ShowOsd(HWND target, const std::wstring& text) {
+void ShowOsd(HWND target, const std::wstring& text, const wchar_t* caption = nullptr, UINT duration = 500) {
     if (!showOverlay || !overlay || previewTheme >= 0) return;
     MONITORINFO monitor{sizeof monitor};
     if (!GetMonitorInfoW(MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST), &monitor)) return;
@@ -332,9 +361,12 @@ void ShowOsd(HWND target, const std::wstring& text) {
     if (position == 1 || position == 2) y = r.top + 32;
     if (position >= 3) y = r.bottom - 128;
     overlayText = text;
+    overlayCaption = caption;
     SetWindowPos(overlay, HWND_TOPMOST, x, y, 220, 96, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(overlay, nullptr, FALSE);
-    SetTimer(mainWindow, HideTimer, 500, nullptr);
+    KillTimer(mainWindow, HideTimer);
+    transientOverlay = duration != 0;
+    if (transientOverlay) SetTimer(mainWindow, HideTimer, duration, nullptr);
 }
 
 HANDLE promptRegular, promptSemibold;
@@ -361,11 +393,23 @@ LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         }
     }
     bool light = displayedArtwork && (displayedTheme == 2 || displayedTheme >= 5);
-    HFONT font = CreateUiFont(38, true);
+    HFONT font = CreateUiFont(overlayCaption ? 28 : 38, true);
     HGDIOBJ old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, light ? RGB(24, 16, 28) : RGB(255, 255, 255));
-    DrawTextW(dc, overlayText.c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    constexpr UINT textFormat = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    RECT textRect = rect;
+    if (overlayCaption) {
+        HFONT captionFont = CreateUiFont(13, false);
+        SelectObject(dc, captionFont);
+        RECT captionRect{0, 15, rect.right, 39};
+        DrawTextW(dc, overlayCaption, -1, &captionRect, textFormat);
+        SelectObject(dc, font);
+        DeleteObject(captionFont);
+        textRect.top = 37;
+        textRect.bottom = 82;
+    }
+    DrawTextW(dc, overlayText.c_str(), -1, &textRect, textFormat);
     SelectObject(dc, old);
     DeleteObject(font);
     EndPaint(window, &paint);
@@ -432,7 +476,7 @@ DWORD WINAPI HookLoop(void*) {
     return 0;
 }
 
-void SendKeys(bool game) {
+bool SendKeys(bool game) {
     INPUT keys[4]{};
     WORD codes[] = {static_cast<WORD>(game ? VK_LWIN : VK_CAPITAL),
         static_cast<WORD>(game ? VK_SPACE : VK_CAPITAL), VK_SPACE, VK_LWIN};
@@ -444,8 +488,9 @@ void SendKeys(bool game) {
         if (i >= count / 2) keys[i].ki.dwFlags = KEYEVENTF_KEYUP;
         if (codes[i] == VK_LWIN) keys[i].ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     }
-    if (SendInput(count, keys, sizeof(INPUT)) != count)
-        Notify(Local(L"Windows ไม่รับคำสั่งคีย์ลัด", L"Windows did not accept the keyboard shortcut"));
+    if (SendInput(count, keys, sizeof(INPUT)) == count) return true;
+    Notify(Local(L"Windows ไม่รับคำสั่งคีย์ลัด", L"Windows did not accept the keyboard shortcut"));
+    return false;
 }
 
 bool SameLanguage(HKL a, HKL b) {
@@ -475,6 +520,43 @@ bool GameWindow(HWND window, const std::wstring& name) {
     const RECT& r = monitor.rcMonitor;
     return abs(rect.left - r.left) <= 2 && abs(rect.right - r.right) <= 2 &&
         abs(rect.top - r.top) <= 2 && abs(rect.bottom - r.bottom) <= 2;
+}
+
+HWND CapsOverlayTarget() {
+    if (!enabled || !showOverlay) return nullptr;
+    HWND target = GetForegroundWindow();
+    DWORD pid = 0;
+    if (target) GetWindowThreadProcessId(target, &pid);
+    return target && !GameWindow(target, ProcessName(pid)) ? target : nullptr;
+}
+
+void RestoreCapsOverlay() {
+    if (previewTheme >= 0 || transientOverlay) return;
+    HWND target = capsLockOn ? CapsOverlayTarget() : nullptr;
+    if (target) ShowOsd(target, Local(L"เปิด", L"On"), L"Caps Lock", 0);
+    else if (overlay) ShowWindow(overlay, SW_HIDE);
+}
+
+void CALLBACK ForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+    if (!capsLockOn || !showOverlay || !enabled || previewTheme >= 0) return;
+    if (!CapsOverlayTarget()) {
+        KillTimer(mainWindow, HideTimer);
+        transientOverlay = false;
+        ShowWindow(overlay, SW_HIDE);
+    } else {
+        RestoreCapsOverlay();
+    }
+}
+
+void ToggleCapsLock() {
+    // SendInput queues the toggle, so read the previous state before sending it.
+    bool turningOn = (GetKeyState(VK_CAPITAL) & 1) == 0;
+    if (!SendKeys(false)) return;
+    capsLockOn = turningOn;
+    HWND target = CapsOverlayTarget();
+    if (!target) return;
+    ShowOsd(target, turningOn ? Local(L"เปิด", L"On") : Local(L"ปิด", L"Off"),
+        L"Caps Lock", turningOn ? 0 : 900);
 }
 
 bool PostLayout(const Request& request) {
@@ -769,7 +851,11 @@ void Menu() {
     if (command == Enabled) {
         enabled = !enabled;
         UpdateTray();
-        if (enabled) PostThreadMessageW(hookThreadId, RenewMessage, 0, 0);
+        if (enabled) {
+            capsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0;
+            PostThreadMessageW(hookThreadId, RenewMessage, 0, 0);
+        }
+        RestoreCapsOverlay();
     } else if (command == Startup) {
         if (!SetStartup(!StartupEnabled()))
             Notify(Local(L"เปลี่ยนการตั้งค่าเปิดพร้อม Windows ไม่สำเร็จ", L"Could not update startup settings"));
@@ -777,11 +863,16 @@ void Menu() {
         showOverlay = !showOverlay;
         DWORD value = showOverlay;
         RegSetKeyValueW(HKEY_CURRENT_USER, Settings, L"ShowOsd", REG_DWORD, &value, sizeof value);
-        if (!showOverlay) ShowWindow(overlay, SW_HIDE);
+        if (!showOverlay) {
+            KillTimer(mainWindow, HideTimer);
+            transientOverlay = false;
+        }
+        RestoreCapsOverlay();
     } else if (command == MenuLanguage) {
         thaiMenu = !thaiMenu;
         Save(L"MenuLanguage", thaiMenu ? L"th" : L"en");
         UpdateTray();
+        RestoreCapsOverlay();
     } else if (command == Repair) {
         PostThreadMessageW(hookThreadId, RenewMessage, 0, 0);
     } else if (command == LanguageSettings) {
@@ -796,12 +887,14 @@ void Menu() {
     } else if (command >= PositionBase && command < PositionBase + ARRAYSIZE(positions)) {
         position = command - PositionBase;
         Save(L"OsdPosition", positions[position]);
+        RestoreCapsOverlay();
     }
 }
 
 LRESULT CALLBACK MainProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == taskbarCreated) { InstallTray(); return 0; }
     switch (message) {
+    case FirstRunGuide: ShowFirstRunGuide(window); return 0;
     case WM_MENUSELECT: {
         UINT id = LOWORD(w);
         if (activeThemeMenu && reinterpret_cast<HMENU>(l) == activeThemeMenu &&
@@ -822,11 +915,15 @@ LRESULT CALLBACK MainProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         if (l == WM_RBUTTONUP || l == WM_CONTEXTMENU) Menu();
         return 0;
     case SwitchMessage: SwitchLanguage(); return 0;
-    case ChordMessage: if (enabled) SendKeys(false); return 0;
+    case ChordMessage: if (enabled) ToggleCapsLock(); return 0;
     case HookStatus: registeredHook = w != 0; UpdateTray(); return 0;
     case WM_TIMER:
         if (w == RetryTimer) RetryLayout();
-        if (w == HideTimer) { KillTimer(window, HideTimer); ShowWindow(overlay, SW_HIDE); }
+        if (w == HideTimer && transientOverlay) {
+            KillTimer(window, HideTimer);
+            transientOverlay = false;
+            RestoreCapsOverlay();
+        }
         return 0;
     case WM_POWERBROADCAST:
         if (w == PBT_APMRESUMEAUTOMATIC) PostThreadMessageW(hookThreadId, RenewMessage, 0, 0);
@@ -904,8 +1001,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
     if (foreground) UpdateTray(GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)));
     WTSRegisterSessionNotification(mainWindow, NOTIFY_FOR_THIS_SESSION);
     hookThread = CreateThread(nullptr, 0, HookLoop, nullptr, 0, &hookThreadId);
+    HWINEVENTHOOK foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+        nullptr, ForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+    capsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    RestoreCapsOverlay();
     if (!hookThread)
         Notify(Local(L"เริ่มตัวดัก Caps Lock ไม่สำเร็จ", L"Could not start the keyboard hook"));
+    PostMessageW(mainWindow, FirstRunGuide, 0, 0);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
@@ -916,6 +1018,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int) {
         CloseHandle(hookThread);
     }
     Shell_NotifyIconW(NIM_DELETE, &tray);
+    if (foregroundHook) UnhookWinEvent(foregroundHook);
     if (languageIcon) DestroyIcon(languageIcon);
     if (overlay) DestroyWindow(overlay);
     artwork.reset();
